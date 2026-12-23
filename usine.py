@@ -8,15 +8,16 @@ Les étudiants n'ont pas besoin de lire ni de modifier ce fichier.
     supervision ──────┘      │
                              └── port d'écoute (utilisé par ecoute.py)
 
-Le réseau est simulé dans ce programme : les adresses sont fictives. Les
-messages, eux, sont de vrais octets, et le chiffrement est du vrai TLS.
+Le réseau est simulé dans ce programme et les adresses sont fictives.
+Avec « chiffrement = oui », seul le code opérateur est chiffré : le reste des
+messages doit rester lisible pour pouvoir diagnostiquer une panne.
 """
 import configparser
+import hashlib
+import hmac
 import json
 import secrets
 import socket
-import ssl
-import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -119,17 +120,62 @@ class Convoyeur:
 convoyeur = Convoyeur()
 
 
+# Clé secrète connue de l'écran opérateur et de l'automate seulement.
+# Elle change à chaque démarrage et n'est jamais envoyée sur le réseau.
+CLE_CHIFFREMENT = secrets.token_bytes(32)
+CLE_SIGNATURE = secrets.token_bytes(32)
+TAILLE_CODE = 200  # Tous les codes chiffrés ont la même longueur.
+
+
+def _masquer(octets, numero):
+    masque = hashlib.shake_256(CLE_CHIFFREMENT + numero).digest(len(octets))
+    return bytes(a ^ b for a, b in zip(octets, masque))
+
+
+def _signer(ordre, contenu):
+    return hmac.digest(CLE_SIGNATURE, ordre.encode() + contenu, "sha256")
+
+
+def chiffrer_code(ordre, code):
+    """Chiffre le code. Le résultat est différent à chaque envoi."""
+    numero = secrets.token_bytes(16)
+    contenu = numero + _masquer(code.encode().ljust(TAILLE_CODE), numero)
+    return (contenu + _signer(ordre, contenu)).hex()
+
+
+numeros_deja_vus = set()
+
+
+def dechiffrer_code(ordre, texte):
+    """Renvoie le code, ou None si le message est faux ou a déjà servi."""
+    octets = bytes.fromhex(texte)
+    contenu, signature = octets[:-32], octets[-32:]
+    numero = contenu[:16]
+    if not hmac.compare_digest(signature, _signer(ordre, contenu)):
+        return None
+    if numero in numeros_deja_vus:
+        return None
+    numeros_deja_vus.add(numero)
+    return _masquer(contenu[16:], numero).decode().rstrip()
+
+
 def automate_repond(message):
     """Traite un message reçu par l'automate et renvoie sa réponse."""
     if message == "question=ETAT":
-        etat = convoyeur.etat()
-        marche = "EN_MARCHE" if etat["en_marche"] else "ARRETE"
-        return f"etat={marche} pieces={etat['pieces']}"
-    ordre, _, code = message.partition(" code=")
-    if ordre not in ("ordre=DEMARRER", "ordre=ARRETER"):
-        return "reponse=INCONNU"
-    accepte = convoyeur.commander(ordre == "ordre=DEMARRER", code)
-    return "reponse=ACCEPTE" if accepte else "reponse=REFUSE"
+        return decrire_etat()
+    ordre, code = message.split(" ", 1)
+    nom, _, valeur = code.partition("=")
+    if nom == "code_chiffre":
+        valeur = dechiffrer_code(ordre, valeur)
+    if valeur is not None and convoyeur.commander(ordre == "ordre=DEMARRER", valeur):
+        return "resultat=EXECUTE " + decrire_etat()
+    return "resultat=REFUSE motif=CODE_INCORRECT " + decrire_etat()
+
+
+def decrire_etat():
+    etat = convoyeur.etat()
+    marche = "EN_MARCHE" if etat["en_marche"] else "ARRETE"
+    return f"etat={marche} pieces={etat['pieces']}"
 
 
 # --- Réseau -----------------------------------------------------------------
@@ -150,8 +196,8 @@ class PortEcoute:
             with self.verrou:
                 self.clients.append(client)
 
-    def copier(self, source, destination, octets):
-        copie = {"de": source, "vers": destination, "octets": octets.hex()}
+    def copier(self, source, destination, message):
+        copie = {"de": source, "vers": destination, "message": message}
         ligne = json.dumps(copie).encode() + b"\n"
         with self.verrou:
             for client in self.clients[:]:
@@ -162,87 +208,19 @@ class PortEcoute:
                     client.close()
 
 
-# Clé secrète connue de l'automate, de l'écran et de la supervision seulement.
-# Elle change à chaque démarrage et n'est jamais envoyée sur le réseau.
-CLE = secrets.token_bytes(32)
-
-
-def contexte_tls(cote_automate):
-    if cote_automate:
-        contexte = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-        contexte.set_psk_server_callback(lambda identite: CLE)
-        contexte.num_tickets = 0
-    else:
-        contexte = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-        contexte.check_hostname = False
-        contexte.verify_mode = ssl.CERT_NONE  # La clé partagée remplace le certificat.
-        contexte.set_psk_client_callback(lambda indice: ("usine", CLE))
-    contexte.minimum_version = ssl.TLSVersion.TLSv1_3
-    return contexte
-
-
 class Liaison:
-    """Liaison permanente entre un équipement et l'automate, à travers le switch."""
+    """Liaison entre un équipement et l'automate, à travers le switch."""
 
     def __init__(self, adresse, port_ecoute):
         self.adresse = adresse
         self.port_ecoute = port_ecoute
-        self.verrou = threading.Lock()
-        self.prise = None
-        self.flux = None
-        self.chiffree = False
 
     def demander(self, message):
         """Envoie un message à l'automate et renvoie sa réponse."""
-        with self.verrou:
-            chiffrement = reglages.lire()[2]
-            if self.prise is None or chiffrement != self.chiffree:
-                self._ouvrir(chiffrement)
-            self.flux.write(message.encode() + b"\n")
-            self.flux.flush()
-            return self.flux.readline().decode().strip()
-
-    def _ouvrir(self, chiffrement):
-        if self.prise is not None:
-            self.flux.close()
-            self.prise.close()
-        prise, switch_a = socket.socketpair()
-        switch_b, prise_automate = socket.socketpair()
-        for args in (
-            (self._transmettre, switch_a, switch_b, self.adresse, AUTOMATE),
-            (self._transmettre, switch_b, switch_a, AUTOMATE, self.adresse),
-            (self._automate, prise_automate, chiffrement),
-        ):
-            threading.Thread(target=args[0], args=args[1:], daemon=True).start()
-        if chiffrement:
-            prise = contexte_tls(False).wrap_socket(prise)
-        self.prise, self.flux = prise, prise.makefile("rwb")
-        self.chiffree = chiffrement
-
-    def _transmettre(self, entree, sortie, source, destination):
-        """Le switch : fait suivre les octets et en copie un exemplaire."""
-        try:
-            while octets := entree.recv(65536):
-                self.port_ecoute.copier(source, destination, octets)
-                sortie.sendall(octets)
-        except OSError:
-            pass
-        try:
-            sortie.shutdown(socket.SHUT_WR)
-        except OSError:
-            pass
-
-    @staticmethod
-    def _automate(prise, chiffrement):
-        try:
-            if chiffrement:
-                prise = contexte_tls(True).wrap_socket(prise, server_side=True)
-            with prise, prise.makefile("rwb") as flux:
-                for ligne in flux:
-                    flux.write(automate_repond(ligne.decode().strip()).encode() + b"\n")
-                    flux.flush()
-        except OSError:
-            pass
+        self.port_ecoute.copier(self.adresse, AUTOMATE, message)
+        reponse = automate_repond(message)
+        self.port_ecoute.copier(AUTOMATE, self.adresse, reponse)
+        return reponse
 
 
 def superviser(liaison):
@@ -287,9 +265,14 @@ class Page(BaseHTTPRequestHandler):
             return
         code = "".join(c for c in code if c.isprintable())[:50].strip()
         nom = "DEMARRER" if marche else "ARRETER"
-        reponse = self.liaison.demander(f"ordre={nom} code={code}")
-        accepte = reponse == "reponse=ACCEPTE"
-        print("Ordre", nom, "accepté" if accepte else "REFUSÉ")
+        ordre = f"ordre={nom}"
+        if reglages.lire()[2]:
+            message = f"{ordre} code_chiffre={chiffrer_code(ordre, code)}"
+        else:
+            message = f"{ordre} code={code}"
+        reponse = self.liaison.demander(message)
+        accepte = reponse.startswith("resultat=EXECUTE")
+        print("Ordre", nom, "exécuté" if accepte else "REFUSÉ")
         self._repondre(200 if accepte else 403, b"{}")
 
     def log_message(self, *args):
@@ -297,8 +280,6 @@ class Page(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    if sys.version_info < (3, 13) or not ssl.HAS_PSK:
-        raise SystemExit("Cet atelier demande Python 3.13. Lancez-le dans Codespaces.")
     try:
         serveur = ThreadingHTTPServer(("127.0.0.1", PORT_PAGE), Page)
         port_ecoute = PortEcoute()

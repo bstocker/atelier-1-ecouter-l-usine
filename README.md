@@ -8,7 +8,7 @@ Trois mots à connaître :
 
 - **Automate :** le petit ordinateur industriel qui commande une machine.
 - **Réseau :** ce qui relie les équipements et transporte leurs messages.
-- **Chiffrer :** rendre un message illisible pour toute personne qui n'a pas la clé.
+- **Chiffrer :** rendre une information illisible pour toute personne qui n'a pas la clé.
 
 > ⚠️ Vous écoutez ici une usine simulée, faite pour cela. Écouter un vrai réseau sans autorisation est interdit par la loi.
 
@@ -67,7 +67,7 @@ L'usine doit continuer à tourner. Vous allez donc ouvrir un **deuxième termina
    | MESSAGE | Le contenu du message. |
 
 4. Sur l'écran opérateur, tapez le code `tapis-42`, puis cliquez sur **Arrêter**.
-5. Revenez vite au terminal d'écoute et cherchez la ligne qui contient `ordre=ARRETER`.
+5. Revenez au terminal d'écoute et cherchez la ligne qui contient `ordre=ARRETER`. La ligne suivante donne le résultat : `resultat=EXECUTE` ou `resultat=REFUSE`.
 6. Répondez aux **questions 2 et 3** dans `REPONSES.md`.
 
 ✅ Vous avez trouvé le code de l'opérateur dans les messages, sans l'avoir demandé à personne.
@@ -79,7 +79,7 @@ Laissez tourner l'usine et l'écoute. Vous allez activer le chiffrement, puis ch
 1. Ouvrez `reglages.ini`. Tout en bas, remplacez `chiffrement = non` par `chiffrement = oui`.
 2. Regardez l'écran opérateur.
 
-   ✅ La page affiche **Chiffrement : Activé**.
+   ✅ La page affiche **Chiffrement du code : Activé**.
 
 3. Dans `reglages.ini`, remplacez `tapis-42` par un nouveau code de votre choix, par exemple `rouleau-77`. N'utilisez jamais un de vos vrais mots de passe.
 
@@ -89,12 +89,12 @@ Une correction n'est terminée que lorsqu'on a vérifié qu'elle fonctionne.
 
 1. Sur l'écran opérateur, tapez votre **nouveau** code, puis cliquez sur **Démarrer**.
 2. Revenez au terminal d'écoute et regardez les dernières lignes.
-3. Essayez d'y retrouver votre nouveau code.
+3. Essayez d'y retrouver votre nouveau code, puis cherchez qui a donné l'ordre, à quelle heure, et s'il a été exécuté.
 4. Répondez aux **questions 4 et 5** dans `REPONSES.md`.
 
-✅ Le convoyeur obéit, mais les messages sont devenus illisibles pour celui qui écoute.
+✅ Le code est devenu `ILLISIBLE`. L'heure, l'ordre, son résultat et l'état du convoyeur restent lisibles : on en a besoin pour comprendre une panne.
 
-> Les lignes « mise en place du chiffrement » sont normales : les équipements se mettent d'accord avant d'échanger des messages chiffrés.
+> Ici, seul le code est chiffré. D'autres systèmes, comme les sites en « https », chiffrent tout le message. Il faut alors un journal séparé pour diagnostiquer les pannes.
 
 ## Étape 7 : enregistrer votre travail sur GitHub
 

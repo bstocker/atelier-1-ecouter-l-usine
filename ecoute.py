@@ -10,19 +10,12 @@ import time
 PORT_ECOUTE = 8001
 
 
-def decrire(octets):
-    """Renvoie le texte du message, ou ses premiers octets s'il est illisible."""
-    try:
-        texte = octets.decode("utf-8").strip()
-        if texte.isprintable():
-            return texte
-    except UnicodeDecodeError:
-        pass
-    # Un message TLS qui commence par 20 ou 22 sert à préparer le chiffrement.
-    if octets[0] in (20, 22):
-        return "(mise en place du chiffrement)"
-    # Les 5 premiers octets ne sont qu'un en-tête, toujours presque identique.
-    return "ILLISIBLE  " + octets[5:17].hex(" ") + " ..."
+def decrire(message):
+    """Raccourcit le code chiffré, trop long pour tenir à l'écran."""
+    debut, separateur, code_chiffre = message.partition("code_chiffre=")
+    if not separateur:
+        return message
+    return f"{debut}code=ILLISIBLE ({code_chiffre[:12]}...)"
 
 
 def ecouter():
@@ -39,7 +32,7 @@ def ecouter():
         with connexion, connexion.makefile("r", encoding="utf-8") as copies:
             for ligne in copies:
                 copie = json.loads(ligne)
-                message = decrire(bytes.fromhex(copie["octets"]))
+                message = decrire(copie["message"])
                 heure = time.strftime("%H:%M:%S")
                 print(f"{heure}  {copie['de']}  {copie['vers']}  {message}", flush=True)
     except OSError:

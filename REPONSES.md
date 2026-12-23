@@ -23,7 +23,7 @@ Son adresse :                          …
 
 ## Question 2 (étape 4)
 
-Recopiez la ligne qui contient le code. Quel équipement l'a envoyée, et à quel équipement ?
+Quelle ligne contient l'ordre d'arrêt ? Recopiez-la. Quel équipement a envoyé cet ordre, et à quel équipement ?
 
 …
 
@@ -35,7 +35,7 @@ Sur l'écran opérateur, le code est caché par des points quand on le tape. Cel
 
 ## Question 4 (étape 6)
 
-Avec le chiffrement, que ne peut-on plus lire en écoutant le réseau ? Que voit-on encore ?
+Avec le chiffrement, qu'est-ce qui est devenu illisible ? Quelles informations peut-on encore lire, et à quoi serviraient-elles en cas de panne ?
 
 …
 
