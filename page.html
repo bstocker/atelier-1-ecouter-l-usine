@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini-usine</title>
+<style>
+  body { font-family: system-ui, sans-serif; background: #eef1f4; color: #1c2733; margin: 0; }
+  main { max-width: 760px; margin: 0 auto; padding: 24px 16px; }
+  h1 { font-size: 1.6rem; margin: 0 0 20px; }
+  .carte { background: #fff; border: 1px solid #cfd6dd; border-radius: 6px; padding: 20px; margin-bottom: 16px; }
+  #tapis { position: relative; height: 90px; overflow: hidden; border-bottom: 14px solid #4a5663; }
+  .piece { position: absolute; bottom: 0; width: 44px; height: 44px; background: #d9822b; border-radius: 3px; }
+  dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin: 20px 0 0; }
+  dt { font-size: .9rem; color: #55626f; }
+  dd { margin: 4px 0 0; font-size: 1.5rem; font-weight: 600; }
+  h2 { font-size: 1.1rem; margin: 0 0 12px; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { text-align: left; padding: 8px 12px 8px 0; border-top: 1px solid #cfd6dd; }
+  thead th { border-top: 0; color: #55626f; font-size: .9rem; font-weight: 400; }
+  .marche { color: #1c7a43; } .arret { color: #b3261e; }
+  button, input { font: inherit; padding: 10px 16px; border-radius: 4px; border: 1px solid #8593a1; }
+  button { background: #1f4e79; color: #fff; border-color: #1f4e79; cursor: pointer; }
+  .commandes { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  #message { min-height: 1.5em; margin: 14px 0 0; font-weight: 600; }
+  #erreur { background: #fdecea; border-color: #b3261e; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Mini-usine : écran opérateur</h1>
+  <div id="erreur" class="carte" role="alert" hidden></div>
+  <div class="carte">
+    <div id="tapis" aria-hidden="true"></div>
+    <dl>
+      <div><dt>État</dt><dd id="etat">…</dd></div>
+      <div><dt>Vitesse</dt><dd id="vitesse">…</dd></div>
+      <div><dt>Pièces produites</dt><dd id="pieces">…</dd></div>
+      <div><dt>Chiffrement</dt><dd id="chiffrement">…</dd></div>
+    </dl>
+  </div>
+  <div class="carte">
+    <div class="commandes">
+      <label id="zone-code" hidden>Code opérateur
+        <input id="code" type="password" autocomplete="off" size="10"></label>
+      <button id="demarrer">Démarrer</button>
+      <button id="arreter">Arrêter</button>
+    </div>
+    <p id="message" role="status"></p>
+  </div>
+  <div class="carte">
+    <h2>Équipements du réseau</h2>
+    <table>
+      <thead><tr><th>Équipement</th><th>Adresse</th><th>Rôle</th></tr></thead>
+      <tbody>
+        <tr><td>Automate</td><td>192.168.1.10</td><td>Commande le moteur du convoyeur.</td></tr>
+        <tr><td>Écran opérateur</td><td>192.168.1.20</td><td>Cette page. Envoie les ordres à l'automate.</td></tr>
+        <tr><td>Supervision</td><td>192.168.1.30</td><td>Demande l'état du convoyeur à l'automate.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const tapis = $("tapis"), pieces = [];
+let etat = { en_marche: false, vitesse: 1 };
+for (let i = 0; i < 5; i++) {
+  const p = document.createElement("div");
+  p.className = "piece";
+  tapis.append(p);
+  pieces.push(p);
+}
+let position = 0, avant = performance.now();
+function animer(t) {
+  if (etat.en_marche) position += (t - avant) / 1000 * etat.vitesse * 30;
+  avant = t;
+  const longueur = tapis.clientWidth + 44;
+  pieces.forEach((p, i) => {
+    p.style.transform = `translateX(${(position + i * longueur / 5) % longueur - 44}px)`;
+  });
+  requestAnimationFrame(animer);
+}
+requestAnimationFrame(animer);
+
+function montrerErreur(texte) {
+  $("erreur").textContent = texte;
+  $("erreur").hidden = !texte;
+}
+async function actualiser() {
+  try {
+    const r = await fetch("etat");
+    if (!r.ok) throw new Error();
+    etat = await r.json();
+    $("etat").textContent = etat.en_marche ? "En marche" : "Arrêté";
+    $("etat").className = etat.en_marche ? "marche" : "arret";
+    $("vitesse").textContent = etat.vitesse + " / 10";
+    $("pieces").textContent = etat.pieces;
+    $("chiffrement").textContent = etat.chiffrement ? "Activé" : "Désactivé";
+    $("zone-code").hidden = !etat.protege;
+    montrerErreur(etat.erreur);
+  } catch {
+    etat.en_marche = false;
+    montrerErreur("La mini-usine ne répond plus. Relancez python3 usine.py dans le terminal.");
+  }
+}
+async function commander(marche) {
+  try {
+    const r = await fetch("commande", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ marche, code: $("code").value })
+    });
+    $("message").textContent = r.ok ? "Ordre accepté." : r.status === 403 ? "Ordre refusé : code incorrect." : "L'ordre n'a pas pu être envoyé.";
+  } catch {
+    $("message").textContent = "L'ordre n'a pas pu être envoyé.";
+  }
+  $("code").value = "";
+  actualiser();
+}
+$("demarrer").addEventListener("click", () => commander(true));
+$("arreter").addEventListener("click", () => commander(false));
+actualiser();
+setInterval(actualiser, 1000);
+</script>
+</body>
+</html>
