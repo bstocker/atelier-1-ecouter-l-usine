@@ -17,7 +17,7 @@ Trois mots à connaître :
 Ce sont les mêmes gestes qu'à l'atelier 0.
 
 1. En haut de la page de cet atelier, cliquez sur **Use this template**, puis **Create a new repository**.
-2. Donnez-lui un nom, par exemple `mon-atelier-1`, choisissez **Private**, puis validez.
+2. Donnez-lui un nom, par exemple `mon-atelier-1`, choisissez **Public**, puis validez.
 3. Dans votre copie, cliquez sur le bouton vert **Code**, puis sur l'onglet **Codespaces**, puis sur **Create codespace on main**.
 
 ✅ Vous voyez la liste des fichiers à gauche et une zone **TERMINAL** en bas.
